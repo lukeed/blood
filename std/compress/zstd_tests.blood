@@ -3776,8 +3776,8 @@ test "zstd raw fallback on incompressible data and past-window nowrap decode rou
         i = i + 1u64
     }
     let z_rnd: Vec<u8> = compress(rnd.view_of())
-    // Frame header: 4B magic + 1B FHD (0xe4) + 8B FCS = 13B; 3B block header: type bits (1..2) == 0 (raw).
-    let btype: u8 = (z_rnd[13] >> 1u8) & 3u8
+    // 3B block header after the frame header: type bits (1..2) == 0 (raw).
+    let btype: u8 = (z_rnd[inspect_frame_header(z_rnd.view_of())?.header_len] >> 1u8) & 3u8
     assert btype == 0u8
     let rt_rnd: Vec<u8> = decompress(z_rnd.view_of(), DEFAULT_MAX_OUT)?
     assert bytes_equal(rt_rnd.view_of(), rnd.view_of())
@@ -6094,4 +6094,18 @@ test "zstd fse_normalize_ex preserves -1 low-probability counts under sum trimmi
         kraft += 1u64 << (11u64 - dl)
     }
     assert kraft == 2_048u64
+}
+
+test "one-shot frames declare no more window than they use" {
+    for n in [8u64, 255u64, 256u64, 65_791u64, 65_792u64, 4_194_304u64, 4_194_305u64, 9_437_184u64] {
+        let data: Vec<u8> = Vec.filled(n, 7u8)
+        data[n / 2u64] = 9u8
+        let packed: Vec<u8> = compress(data.view_of())
+        let info: FrameHeaderInfo = inspect_frame_header(packed.view_of())?
+        assert info.content_size == Option.Some(n)
+        assert info.window <= 4_194_304u64
+        assert info.has_checksum
+        assert info.header_len == (if n < 256u64 { 6u64 } else if n < 65_792u64 { 7u64 } else if n <= 4_194_304u64 { 9u64 } else { 10u64 })
+        assert bytes_equal(decompress(packed.view_of(), n)?.view_of(), data.view_of())
+    }
 }
