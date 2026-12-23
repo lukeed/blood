@@ -82,13 +82,13 @@ test "4:2:0 encode writes a baseline header and roundtrips odd edges" {
     assert total < 459 * 12
 }
 
-/// libjpeg-turbo 3.2, quality 92, 2×2 luma sampling, default Huffman
+/// libjpeg-turbo 3.2, quality 92, 2×2 luma sampling, optimal Huffman
 /// tables. Both dimensions cut the MCU at a complete 8-pixel boundary.
 test "4:2:0 pads downsampled chroma and emits empty dummy blocks" {
     let pixels: Vec<u8> = []
     for i in 0..256u32 { pixels.push(((i * 53 + i * i * 27) ^ (i >> 1)).to_u8()) }
     let encoded = image.jpeg_encode_420(image.Image { w: 8, h: 8, pixels }, 92)?
-    assert std.hash.crc32(encoded) == 0x3eecba39
+    assert std.hash.crc32(encoded) == 0xb9eae52c
 }
 
 test "DC prediction follows libjpeg overflow rules" {
