@@ -313,6 +313,11 @@ test "clang-23 x86-64-v3, arm64 dotprod/portable, and wasm32 codegen for dot/mad
         let u_madd_w = ir_probe_unit(madd_wire(4u32, "wasm32-unknown-unknown", 0x8c23u64), [])?; u_madd_w.simd_isa = SimdIsa.WasmSimd128
         let a_madd_w = dot_compile_asm(cc, "dot_madd_wasm", "wasm32-unknown-unknown", ["-O3", "-msimd128"], emit_fn_unit(u_madd_w)?)?
         assert a_madd_w.contains("i32x4.dot_i16x8_s")
+        let u_madd16_w = ir_probe_unit(madd_wire(8u32, "wasm32-unknown-unknown", 0x8c26u64), [])?; u_madd16_w.simd_isa = SimdIsa.WasmSimd128
+        let ir_madd16_w = emit_fn_unit(u_madd16_w)?
+        assert ir_madd16_w.contains("call <4 x i32> @llvm.wasm.dot(") && !ir_madd16_w.contains(" = mul ")
+        let a_madd16_w = dot_compile_asm(cc, "dot_madd16_wasm", "wasm32-unknown-unknown", ["-O3", "-msimd128"], ir_madd16_w)?
+        assert a_madd16_w.contains("i32x4.dot_i16x8_s") && !a_madd16_w.contains("i32x4.mul")
         let u_wu_w = ir_probe_unit(widen_wire(false, "wasm32-unknown-unknown", 0x8c24u64), [])?; u_wu_w.simd_isa = SimdIsa.WasmSimd128
         let a_wu_w = dot_compile_asm(cc, "dot_wu_wasm", "wasm32-unknown-unknown", ["-O3", "-msimd128"], emit_fn_unit(u_wu_w)?)?
         assert a_wu_w.contains("extend_low_i8x16_u")

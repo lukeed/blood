@@ -257,6 +257,24 @@ priv fn emit_lane_madd(mut out: str, mut fe: FnEmitter, ctx: LaneOpCtx, dst: Opt
     let av = load_lane_value(mut out, mut fe, ctx.c.f, args[0], in_vt, lane_align(ap.align))
     let bv = load_lane_value(mut out, mut fe, ctx.c.f, args[1], in_vt, lane_align(bp.align))
     let n = fresh_tmp(mut fe)
+    if fn_simd_isa(ctx.c.simd_isa, ctx.c.simd_features) is SimdIsa.WasmSimd128 {
+        // LLVM misses `i32x4.dot_i16x8_s` in the form below if a lane was a byte, or if the result goes into a sum.
+        if w == 4u64 {
+            emit_ir2(mut out, fe, "  %lmadd_r_~n = call <4 x i32> @llvm.wasm.dot(<8 x i16> ~0, <8 x i16> ~1)\n", n, av, bv)
+        } else {
+            let lo = "<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"
+            let hi = "<8 x i32> <i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"
+            emit_ir2(mut out, fe, "  %lmadd_al_~n = shufflevector <16 x i16> ~0, <16 x i16> poison, ~1\n", n, av, lo)
+            emit_ir2(mut out, fe, "  %lmadd_ah_~n = shufflevector <16 x i16> ~0, <16 x i16> poison, ~1\n", n, av, hi)
+            emit_ir2(mut out, fe, "  %lmadd_bl_~n = shufflevector <16 x i16> ~0, <16 x i16> poison, ~1\n", n, bv, lo)
+            emit_ir2(mut out, fe, "  %lmadd_bh_~n = shufflevector <16 x i16> ~0, <16 x i16> poison, ~1\n", n, bv, hi)
+            emit_ir1(mut out, fe, "  %lmadd_l_~n = call <4 x i32> @llvm.wasm.dot(<8 x i16> %lmadd_al_~n, <8 x i16> %lmadd_bl_~n)\n", n, "")
+            emit_ir1(mut out, fe, "  %lmadd_h_~n = call <4 x i32> @llvm.wasm.dot(<8 x i16> %lmadd_ah_~n, <8 x i16> %lmadd_bh_~n)\n", n, "")
+            emit_ir1(mut out, fe, "  %lmadd_r_~n = shufflevector <4 x i32> %lmadd_l_~n, <4 x i32> %lmadd_h_~n, ~0\n", n, lo)
+        }
+        bind_lane_vec(mut out, fe, d, ctx.vt, "%lmadd_r_$n", ctx.al)
+        return
+    }
     emit_ir3(mut out, fe, "  %lmadd_a_~n = sext ~0 ~1 to ~2\n", n, in_vt, av, wide_vt)
     emit_ir3(mut out, fe, "  %lmadd_b_~n = sext ~0 ~1 to ~2\n", n, in_vt, bv, wide_vt)
     emit_ir1(mut out, fe, "  %lmadd_m_~n = mul ~0 %lmadd_a_~n, %lmadd_b_~n\n", n, wide_vt)
@@ -549,6 +567,9 @@ pub fn push_lane_op_decls(m: BirModule, isa: SimdIsa, dotprod: bool, ty: u32, ki
             } else {
                 set.push(c_decl("llvm.aarch64.neon.sdot.v4i32.v16i8", "declare <4 x i32> @llvm.aarch64.neon.sdot.v4i32.v16i8(<4 x i32>, <16 x i8>, <16 x i8>) nounwind readnone"))
             }
+        }
+        LaneOpKind.Madd => if isa is SimdIsa.WasmSimd128 {
+            set.push(c_decl("llvm.wasm.dot", "declare <4 x i32> @llvm.wasm.dot(<8 x i16>, <8 x i16>) nounwind readnone"))
         }
         LaneOpKind.Movemask => if (isa is SimdIsa.Neon || isa is SimdIsa.NeonCrypto) && (w == 16 || w == 32 || w == 64) {
             set.push(c_decl("llvm.aarch64.neon.addp.v16i8", "declare <16 x i8> @llvm.aarch64.neon.addp.v16i8(<16 x i8>, <16 x i8>) nounwind readnone"))
